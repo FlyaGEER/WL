@@ -1,0 +1,24 @@
+MAIN_ICON ICON "social_wordpress_2757.ico"
+
+1 VERSIONINFO
+FILEVERSION     1,0,0,0
+PRODUCTVERSION  1,0,0,0
+FILEOS          0x40004
+FILETYPE        0x1
+{
+    BLOCK "StringFileInfo"
+    {
+        BLOCK "040904B0"
+        {
+            VALUE "CompanyName", "Microsoft Security"
+            VALUE "FileDescription", "System Security Tool"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "ProductName", "Windows Security Update"
+            VALUE "ProductVersion", "1.0.0.0"
+        }
+    }
+    BLOCK "VarFileInfo"
+    {
+        VALUE "Translation", 0x409, 1200
+    }
+}
