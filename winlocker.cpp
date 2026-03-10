@@ -10,7 +10,7 @@
 #include <powrprof.h>
 
 // Конфигурация
-#define UNLOCK_PASSWORD L"487652318471"
+#define UNLOCK_PASSWORD L"487652318471" // password for unlocking
 #define WALLET_USDT L"USDT Ethereum: 0x481cA59B2dB22bD38D391A201Cb8bbF73DdBe095"
 #define WALLET_BTC L"BTC: 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
 #define EMAIL L"opp.gun032@protonmail.com"
